@@ -13,10 +13,10 @@ bytes = "1"
 datafusion = { workspace = true, features = ["sql"] }
 datafusion-proto = { workspace = true }
 # Match datafusion-iceberg's iceberg-rust revision so FileScanTask has one shared type.
-iceberg-datafusion = { git = "https://github.com/DataDog/datafusion-iceberg", rev = "4b4ec3cba8f0a12f848661bffd1c224badbb28b3" }
+iceberg-datafusion = { git = "https://github.com/apache/datafusion-iceberg.git", rev = "73fc3bbcf3bef71ea36b2f57ca6f8e8b2ef442bb" }
 futures = "0.3"
-iceberg = { git = "https://github.com/DataDog/iceberg-rust", rev = "7fda030197a61057422b12ca4cf2cc783a5607f0" }
-iceberg-storage-opendal = { git = "https://github.com/DataDog/iceberg-rust", rev = "7fda030197a61057422b12ca4cf2cc783a5607f0", default-features = false, features = ["opendal-fs", "opendal-s3", "opendal-gcs"] }
+iceberg = { git = "https://github.com/apache/iceberg-rust.git", rev = "90e454aa51863afd0ad70dd92cf0a2aed1995e07" }
+iceberg-storage-opendal = { git = "https://github.com/apache/iceberg-rust.git", rev = "90e454aa51863afd0ad70dd92cf0a2aed1995e07", default-features = false, features = ["opendal-fs", "opendal-s3", "opendal-gcs"] }
 datafusion-distributed = { path = "../distributed", features = ["sql"] }
 delegate = "0.13"
 prost = "0.14.1"
@@ -28,5 +28,5 @@ tokio-stream = "0.1"
 datafusion-distributed-iceberg-test-tools = { path = "../distributed-iceberg-test-tools" }
 tempfile = "3"
 insta = "1"
-parquet = "59"
+parquet = "60"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
