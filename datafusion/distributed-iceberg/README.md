@@ -116,7 +116,9 @@ files and can overestimate the filtered result. Sum statistics remain unknown.
 
 The metrics come from the planned file tasks themselves: the scan asks Iceberg to
 retain the statistics columns' metrics (`TableScanBuilder::with_column_stats`), so no
-manifest is read a second time. Scan task counts continue to use whole-file bytes.
+manifest is read a second time. Relation size estimates use decoded output width and
+row counts. Column sizes still report the selected files’ compressed bytes, and scan
+task counts use whole-file bytes.
 
 The retained metrics stay on each task, so they are also serialized to workers with the
 file list (a few small per-column maps per file) and counted by the planning memory
