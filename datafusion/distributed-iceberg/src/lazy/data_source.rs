@@ -1,4 +1,3 @@
-use crate::common::scan_config::apply_column_statistics;
 use crate::common::scan_config::{ScanConfig, stats_from_snapshot};
 use std::sync::Arc;
 
@@ -181,7 +180,7 @@ impl DataSource for LazyIcebergDataSource {
         let mut stats = stats_from_snapshot(self.table_snapshot.clone(), &self.scan.schema)?;
 
         if let Some(col_stats) = &self.column_stats {
-            apply_column_statistics(&mut stats, col_stats.clone());
+            stats.column_statistics.clone_from(col_stats);
         }
 
         Ok(Arc::new(stats))

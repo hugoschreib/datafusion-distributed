@@ -1,5 +1,5 @@
 use crate::common::df_err;
-use crate::common::scan_config::{ScanConfig, apply_column_statistics};
+use crate::common::scan_config::ScanConfig;
 use crate::eager::assign_files;
 use crate::eager::planned_files::PlannedFiles;
 use crate::table_provider::column_statistics::{
@@ -139,7 +139,7 @@ pub(crate) async fn plan_scan(
         let planned = Arc::new(planned);
         let mut statistics = planned.statistics(&scan.schema, may_filter_rows);
         if let Some(column_stats) = column_stats {
-            apply_column_statistics(&mut statistics, column_stats);
+            statistics.column_statistics = column_stats;
         }
         let partitions = assign_files(planned.tasks().iter(), 1, partitioning.partition_count())?
             .pop()

@@ -36,9 +36,8 @@ mod tests {
         Struct, Summary, TableMetadata, Type,
     };
 
-    // Values from the generated taxi snapshot summary.
+    // Row count from the generated taxi snapshot summary.
     const TAXI_ROWS: usize = 175_000;
-    const TAXI_BYTES: usize = 5_655_782;
     // The rows across both files of the metrics table.
     const METRICS_ROWS: usize = 9;
 
@@ -67,9 +66,9 @@ mod tests {
             .with_metadata(metadata_without_summary_statistics)
             .build()
             .await?;
-        let stats = query_statistics(&harness, "SELECT * FROM taxi").await?;
+        let stats = query_statistics(&harness, "SELECT vendor_id FROM taxi").await?;
         assert_eq!(stats.num_rows, Precision::Exact(TAXI_ROWS));
-        assert_eq!(stats.total_byte_size, Precision::Exact(TAXI_BYTES));
+        assert_eq!(stats.total_byte_size, Precision::Inexact(TAXI_ROWS * 4));
 
         let filtered = query_statistics(
             &harness,
@@ -112,7 +111,7 @@ mod tests {
 
     #[tokio::test]
     async fn full_scan_without_column_stats() -> Result<(), Box<dyn Error>> {
-        let (table, files) = create_metrics_table().await?;
+        let (table, _) = create_metrics_table().await?;
         let harness = IcebergTestHarness::builder()
             .with_session_extension(|state| state.with_iceberg_integration(Default::default()))
             .with_table(table)
@@ -124,12 +123,12 @@ mod tests {
         assert_eq!(stats.num_rows, Precision::Exact(METRICS_ROWS));
         assert_eq!(
             stats.total_byte_size,
-            Precision::Exact(
-                files
-                    .iter()
-                    .map(|file| file.file_size_in_bytes() as usize)
-                    .sum()
-            )
+            Precision::Inexact(METRICS_ROWS * (4 + 8 + 8))
+        );
+        let projected = query_statistics(&harness, "SELECT vendor_id FROM metrics").await?;
+        assert_eq!(
+            projected.total_byte_size,
+            Precision::Inexact(METRICS_ROWS * 4)
         );
         assert_eq!(
             stats.column_statistics,
@@ -151,15 +150,9 @@ mod tests {
         let stats = query_statistics(&harness, "SELECT * FROM metrics").await?;
 
         assert_eq!(stats.num_rows, Precision::Exact(METRICS_ROWS));
-        // With a size for every column, summed column bytes replace whole-file bytes.
         assert_eq!(
             stats.total_byte_size,
-            Precision::Inexact(
-                files
-                    .iter()
-                    .flat_map(|file| file.column_sizes().values())
-                    .sum::<u64>() as usize
-            )
+            Precision::Inexact(METRICS_ROWS * (4 + 8 + 8))
         );
         assert_eq!(
             stats.column_statistics,
@@ -225,11 +218,11 @@ mod tests {
             .with_metadata(historical_taxi_metadata)
             .build()
             .await?;
-        let stats = query_statistics(&harness, "SELECT * FROM taxi").await?;
+        let stats = query_statistics(&harness, "SELECT vendor_id FROM taxi").await?;
 
         // This historical summary omits the optional delete-file count.
         assert_eq!(stats.num_rows, Precision::Inexact(42));
-        assert_eq!(stats.total_byte_size, Precision::Exact(4_242));
+        assert_eq!(stats.total_byte_size, Precision::Inexact(42 * 4));
         Ok(())
     }
 
@@ -282,8 +275,8 @@ mod tests {
             .indent(true)
             .to_string();
         insta::assert_snapshot!(display, @"
-        CooperativeExec, statistics=[Rows=Exact(175000), Bytes=Exact(5655782), [(Col[0]:)]]
-          DataSourceExec: format=iceberg, table=default.taxi, projection=[vendor_id], statistics=[Rows=Exact(175000), Bytes=Exact(5655782), [(Col[0]:)]]
+        CooperativeExec, statistics=[Rows=Exact(175000), Bytes=Inexact(700000), [(Col[0]:)]]
+          DataSourceExec: format=iceberg, table=default.taxi, projection=[vendor_id], statistics=[Rows=Exact(175000), Bytes=Inexact(700000), [(Col[0]:)]]
         ");
         Ok(())
     }
@@ -483,7 +476,10 @@ mod tests {
         let harness = harness_with_manifest_metrics().await?;
         let stats = query_statistics(&harness, "SELECT * FROM taxi").await?;
         assert_eq!(stats.num_rows, Precision::Exact(2 * SYNTHETIC_ROWS));
-        assert_eq!(stats.total_byte_size, Precision::Exact(2 * SYNTHETIC_BYTES));
+        assert_eq!(
+            stats.total_byte_size,
+            Precision::Inexact(2 * SYNTHETIC_ROWS * (4 * 4 + 9 * 8))
+        );
         let mut columns = vec![ColumnStatistics::new_unknown(); 13];
         columns[0] = expected_vendor_id_statistics();
         columns[3] = expected_passenger_count_statistics();
@@ -546,13 +542,16 @@ mod tests {
             stats.column_statistics[column].null_count,
             Precision::Inexact(2)
         );
-        // Both scan columns have sizes: vendor_id 100 + passenger_count 200.
-        assert_eq!(stats.total_byte_size, Precision::Inexact(300));
+        // The scan projects a 32-bit vendor ID and a 64-bit passenger count.
+        assert_eq!(
+            stats.total_byte_size,
+            Precision::Inexact(SYNTHETIC_ROWS * (4 + 8))
+        );
         Ok(())
     }
 
     #[tokio::test]
-    async fn incomplete_filtered_metrics_keep_unknown_columns_and_file_byte_fallback()
+    async fn incomplete_filtered_metrics_keep_unknown_columns_and_decoded_byte_estimate()
     -> Result<(), Box<dyn Error>> {
         let harness = harness_with_manifest_metrics().await?;
         let source = scan_node(
@@ -563,8 +562,11 @@ mod tests {
         let stats = StatisticsContext::new().compute(source.as_ref(), &StatisticsArgs::new())?;
         let column = source.schema().index_of("trip_distance")?;
         assert_eq!(stats.column_statistics[column].byte_size, Precision::Absent);
-        // An unknown column size keeps the selected file's total bytes instead.
-        assert_eq!(stats.total_byte_size, Precision::Inexact(SYNTHETIC_BYTES));
+        // The scan still estimates output bytes for these two 64-bit columns.
+        assert_eq!(
+            stats.total_byte_size,
+            Precision::Inexact(SYNTHETIC_ROWS * (8 + 8))
+        );
         Ok(())
     }
 
@@ -607,7 +609,10 @@ mod tests {
                 .await?,
         )?;
         let stats = StatisticsContext::new().compute(source.as_ref(), &StatisticsArgs::new())?;
-        assert_eq!(stats.total_byte_size, Precision::Inexact(1000));
+        assert_eq!(
+            stats.total_byte_size,
+            Precision::Inexact(2 * SYNTHETIC_ROWS * (4 + 8))
+        );
         // 4.48 MB of file work / 1 MB / 1 partition, capped at the two files.
         let estimate = iceberg_desired_task_count(DesiredTaskCountEvent {
             plan: &source,
