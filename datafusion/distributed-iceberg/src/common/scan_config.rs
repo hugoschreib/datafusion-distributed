@@ -234,7 +234,7 @@ impl fmt::Debug for ScanConfig {
 /// iceberg-rust defines them privately:
 /// https://github.com/apache/iceberg-rust/blob/4168a0b2950dc5f85588e5cb3ab6796e5228b309/crates/iceberg/src/spec/snapshot_summary.rs#L46-L47
 const TOTAL_RECORDS: &str = "total-records";
-const TOTAL_FILE_SIZE: &str = "total-files-size";
+pub(crate) const TOTAL_FILE_SIZE: &str = "total-files-size";
 const TOTAL_DELETE_FILES: &str = "total-delete-files";
 
 /// Getting stats out of snapshot's additional properties (no I/O overhead)
@@ -275,18 +275,6 @@ pub(crate) fn stats_from_snapshot(
         total_byte_size: estimated_output_bytes(schema, num_rows),
         column_statistics: vec![ColumnStatistics::new_unknown(); schema.fields().len()],
     })
-}
-
-pub(crate) fn snapshot_file_bytes(snapshot: Option<&SnapshotRef>) -> Option<usize> {
-    match snapshot {
-        Some(snapshot) => snapshot
-            .summary()
-            .additional_properties
-            .get(TOTAL_FILE_SIZE)?
-            .parse()
-            .ok(),
-        None => Some(0),
-    }
 }
 
 /// Estimate decoded output from the projected Arrow schema without reading data files.

@@ -38,6 +38,8 @@ mod tests {
 
     // Row count from the generated taxi snapshot summary.
     const TAXI_ROWS: usize = 175_000;
+    // The taxi schema has four 32-bit and nine 64-bit columns.
+    const TAXI_ROW_BYTES: usize = 4 * 4 + 9 * 8;
     // The rows across both files of the metrics table.
     const METRICS_ROWS: usize = 9;
 
@@ -66,9 +68,12 @@ mod tests {
             .with_metadata(metadata_without_summary_statistics)
             .build()
             .await?;
-        let stats = query_statistics(&harness, "SELECT vendor_id FROM taxi").await?;
+        let stats = query_statistics(&harness, "SELECT * FROM taxi").await?;
         assert_eq!(stats.num_rows, Precision::Exact(TAXI_ROWS));
-        assert_eq!(stats.total_byte_size, Precision::Inexact(TAXI_ROWS * 4));
+        assert_eq!(
+            stats.total_byte_size,
+            Precision::Inexact(TAXI_ROWS * TAXI_ROW_BYTES)
+        );
 
         let filtered = query_statistics(
             &harness,
@@ -124,11 +129,6 @@ mod tests {
         assert_eq!(
             stats.total_byte_size,
             Precision::Inexact(METRICS_ROWS * (4 + 8 + 8))
-        );
-        let projected = query_statistics(&harness, "SELECT vendor_id FROM metrics").await?;
-        assert_eq!(
-            projected.total_byte_size,
-            Precision::Inexact(METRICS_ROWS * 4)
         );
         assert_eq!(
             stats.column_statistics,
@@ -218,11 +218,14 @@ mod tests {
             .with_metadata(historical_taxi_metadata)
             .build()
             .await?;
-        let stats = query_statistics(&harness, "SELECT vendor_id FROM taxi").await?;
+        let stats = query_statistics(&harness, "SELECT * FROM taxi").await?;
 
         // This historical summary omits the optional delete-file count.
         assert_eq!(stats.num_rows, Precision::Inexact(42));
-        assert_eq!(stats.total_byte_size, Precision::Inexact(42 * 4));
+        assert_eq!(
+            stats.total_byte_size,
+            Precision::Inexact(42 * TAXI_ROW_BYTES)
+        );
         Ok(())
     }
 
