@@ -6,7 +6,7 @@ use datafusion_distributed::{
     DesiredTaskCountEvent, DesiredTaskCountEventResponse, DistributedConfig,
 };
 
-use crate::common::scan_config::snapshot_file_bytes;
+use crate::common::scan_config::TOTAL_FILE_SIZE;
 use crate::{EagerIcebergDataSource, LazyIcebergDataSource};
 
 /// Estimates scan parallelism from selected file bytes, bounded by available file work.
@@ -23,7 +23,16 @@ pub fn iceberg_desired_task_count(
         } else {
             let source = node.downcast_ref::<LazyIcebergDataSource>()?;
             source.feed.inner()?;
-            (snapshot_file_bytes(source.table_snapshot.as_ref())?, None)
+            let bytes = match &source.table_snapshot {
+                Some(snapshot) => snapshot
+                    .summary()
+                    .additional_properties
+                    .get(TOTAL_FILE_SIZE)?
+                    .parse()
+                    .ok()?,
+                None => 0,
+            };
+            (bytes, None)
         };
     let config = DistributedConfig::from_session_config(ev.session_config).ok()?;
 
