@@ -1,4 +1,3 @@
-use crate::common::scan_config::stats_from_snapshot;
 use std::num::NonZeroUsize;
 
 use datafusion::common::{Result, config_datafusion_err};
@@ -7,6 +6,7 @@ use datafusion_distributed::{
     DesiredTaskCountEvent, DesiredTaskCountEventResponse, DistributedConfig,
 };
 
+use crate::common::scan_config::TOTAL_FILE_SIZE;
 use crate::{EagerIcebergDataSource, LazyIcebergDataSource};
 
 /// Estimates scan parallelism from selected file bytes, bounded by available file work.
@@ -15,7 +15,7 @@ pub fn iceberg_desired_task_count(
     ev: DesiredTaskCountEvent,
 ) -> Option<Result<DesiredTaskCountEventResponse>> {
     let node = ev.plan.downcast_ref::<DataSourceExec>()?.data_source();
-    // Relation statistics may describe projected columns; parallelism uses whole-file work.
+    // Relation statistics estimate decoded output; parallelism uses whole-file work.
     let (total_bytes, file_limit) =
         if let Some(source) = node.downcast_ref::<EagerIcebergDataSource>() {
             let (count, bytes) = source.file_count_and_bytes()?;
@@ -23,12 +23,16 @@ pub fn iceberg_desired_task_count(
         } else {
             let source = node.downcast_ref::<LazyIcebergDataSource>()?;
             source.feed.inner()?;
-            let statistics =
-                match stats_from_snapshot(source.table_snapshot.clone(), &source.scan.schema) {
-                    Ok(statistics) => statistics,
-                    Err(error) => return Some(Err(error)),
-                };
-            (*statistics.total_byte_size.get_value()?, None)
+            let bytes = match &source.table_snapshot {
+                Some(snapshot) => snapshot
+                    .summary()
+                    .additional_properties
+                    .get(TOTAL_FILE_SIZE)?
+                    .parse()
+                    .ok()?,
+                None => 0,
+            };
+            (bytes, None)
         };
     let config = DistributedConfig::from_session_config(ev.session_config).ok()?;
 
