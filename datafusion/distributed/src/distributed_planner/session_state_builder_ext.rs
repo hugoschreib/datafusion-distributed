@@ -48,15 +48,13 @@ impl SessionStateBuilderExt for SessionStateBuilder {
             ],
         );
 
-        if std::env::var("DFD_LOG_JOIN_ESTIMATES").as_deref() == Ok("1") {
-            let optimizer = self.physical_optimizers().get_or_insert_default();
-            if let Some(rule) = optimizer
-                .rules
-                .iter_mut()
-                .find(|rule| rule.name() == "join_selection")
-            {
-                *rule = Arc::new(LogJoinEstimates(Arc::clone(rule)));
-            }
+        let optimizer = self.physical_optimizers().get_or_insert_default();
+        if let Some(rule) = optimizer
+            .rules
+            .iter_mut()
+            .find(|rule| rule.name() == "join_selection")
+        {
+            *rule = Arc::new(LogJoinEstimates(Arc::clone(rule)));
         }
 
         let prev = std::mem::take(self.query_planner());
