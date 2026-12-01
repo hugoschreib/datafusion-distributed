@@ -1,5 +1,6 @@
 use crate::distributed_planner::DistributedConfig;
 use crate::distributed_planner::distributed_query_planner::DistributedQueryPlanner;
+use crate::distributed_planner::log_join_estimates::LogJoinEstimates;
 use crate::events::{
     DesiredTaskCountHandlers, RandomRouteTaskHandler, RouteTaskHandlers, ScaleUpLeafNodeHandlers,
     SingleTaskChildUrlRouteTaskHandler, SingleTaskCoordinatorRouteTaskHandler,
@@ -46,6 +47,17 @@ impl SessionStateBuilderExt for SessionStateBuilder {
                 Arc::new(RandomRouteTaskHandler),
             ],
         );
+
+        if std::env::var("DFD_LOG_JOIN_ESTIMATES").as_deref() == Ok("1") {
+            let optimizer = self.physical_optimizers().get_or_insert_default();
+            if let Some(rule) = optimizer
+                .rules
+                .iter_mut()
+                .find(|rule| rule.name() == "join_selection")
+            {
+                *rule = Arc::new(LogJoinEstimates(Arc::clone(rule)));
+            }
+        }
 
         let prev = std::mem::take(self.query_planner());
         self.with_query_planner(Arc::new(DistributedQueryPlanner { prev }))
